@@ -1,0 +1,194 @@
+From 45ff271fbf42d97917c363e626d019475ca5ba10 Mon Sep 17 00:00:00 2001
+From: Mark Cheverton <mark.cheverton@ecafe.org>
+Date: Sun, 25 Oct 2026 16:27:01 +0000
+Subject: [PATCH] Add DHT sensor using the kernel dht11 driver
+
+Adds kernel_temp_sensor_dht alongside the existing adafruit_dht based DHT
+sensors, following the same split as kernel_temp_sensor_ds18x20_w1.
+
+On a Pi 4 running Ubuntu 24.04 (kernel 6.8) neither adafruit_dht mode can
+read a DHT22: bitbang reports "DHT sensor not found", and pulseio returns a
+full 81-pulse buffer whose capture starts ~24 bits late, so every frame
+fails its checksum. The kernel dht11 driver (which also handles DHT21/22)
+times the pulses in interrupt context and reads the same sensor reliably.
+
+The sensor reuses TempSensorDht2x.update() via a small adapter exposing
+temperature/humidity from /sys/bus/iio, so dew point, frost point, heat
+index and unit conversion behave identically to the existing DHT sensors.
+The IIO device is selected by the configured pin (the overlay names the
+node dht11@<gpio hex>), and a missing overlay produces an error naming the
+dtoverlay line to add.
+
+Requires e.g. dtoverlay=dht11,gpiopin=24 in config.txt.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BDzKcijFgD9aSYkFJC591j
+---
+ indi_allsky/devices/sensors/__init__.py       |   2 +
+ .../devices/sensors/tempSensorDhtKernel.py    | 121 ++++++++++++++++++
+ indi_allsky/flask/forms.py                    |   1 +
+ 3 files changed, 124 insertions(+)
+ create mode 100644 indi_allsky/devices/sensors/tempSensorDhtKernel.py
+
+diff --git a/indi_allsky/devices/sensors/__init__.py b/indi_allsky/devices/sensors/__init__.py
+index 01ffeef2..31885f8d 100644
+--- a/indi_allsky/devices/sensors/__init__.py
++++ b/indi_allsky/devices/sensors/__init__.py
+@@ -76,6 +76,7 @@ from .tempApiAmbientWeather import TempApiAmbientWeather as temp_api_ambientweat
+ from .tempApiEcowitt import TempApiEcowitt as temp_api_ecowitt
+ 
+ from .tempSensorDs18x20 import TempSensorDs18x20 as kernel_temp_sensor_ds18x20_w1
++from .tempSensorDhtKernel import TempSensorDhtKernel as kernel_temp_sensor_dht
+ 
+ from .lightningSensorAs3935 import LightningSensorAs3935_SparkFun_SPI as blinka_sparkfun_lightning_sensor_as3935_spi
+ from .lightningSensorAs3935 import LightningSensorAs3935_SparkFun_I2C as blinka_sparkfun_lightning_sensor_as3935_i2c
+@@ -132,6 +133,7 @@ __all__ = (
+     'cpads_temp_sensor_lm35_ads1115_i2c',
+     'qwiic_mag_sensor_mmc5983ma_i2c',
+     'kernel_temp_sensor_ds18x20_w1',
++    'kernel_temp_sensor_dht',
+     'blinka_sparkfun_lightning_sensor_as3935_spi',
+     'blinka_sparkfun_lightning_sensor_as3935_i2c',
+     'blinka_rain_sensor_fc37',
+diff --git a/indi_allsky/devices/sensors/tempSensorDhtKernel.py b/indi_allsky/devices/sensors/tempSensorDhtKernel.py
+new file mode 100644
+index 00000000..9f8ace66
+--- /dev/null
++++ b/indi_allsky/devices/sensors/tempSensorDhtKernel.py
+@@ -0,0 +1,121 @@
++import io
++import re
++from pathlib import Path
++import logging
++
++from .tempSensorDht import TempSensorDht2x
++from ... import constants
++from ..exceptions import DeviceControlException
++
++
++logger = logging.getLogger('indi_allsky')
++
++
++class _KernelDhtReader(object):
++    """Read a DHT11/DHT21/DHT22 through the Linux kernel dht11 IIO driver.
++
++    Exposes the same temperature/humidity attributes as adafruit_dht so that
++    TempSensorDht2x.update() can be reused unchanged.
++    """
++
++    def __init__(self, device_dir):
++        self._temp_file = device_dir.joinpath('in_temp_input')
++        self._rh_file = device_dir.joinpath('in_humidityrelative_input')
++
++
++    def _read_milli(self, p):
++        try:
++            with io.open(p, 'r') as f:
++                return int(f.readline().strip()) / 1000.0
++        except (OSError, ValueError) as e:
++            # The driver returns EIO/ETIMEDOUT when it rejects a frame.
++            # RuntimeError is converted to SensorReadException by update().
++            raise RuntimeError('Kernel DHT read failed: {0:s}'.format(str(e))) from e
++
++
++    @property
++    def temperature(self):
++        return self._read_milli(self._temp_file)
++
++
++    @property
++    def humidity(self):
++        return self._read_milli(self._rh_file)
++
++
++class TempSensorDhtKernel(TempSensorDht2x):
++    """DHT11/DHT21/DHT22 using the kernel dht11 driver instead of adafruit_dht.
++
++    The kernel times the sensor's pulses in interrupt context.  Requires the
++    device tree overlay for the configured pin, e.g. in config.txt:
++
++        dtoverlay=dht11,gpiopin=24
++    """
++
++    METADATA = {
++        'name' : 'DHT (kernel)',
++        'description' : 'DHT11/DHT21/DHT22 via kernel dht11 driver',
++        'count' : 3,
++        'labels' : (
++            'Temperature',
++            'Relative Humidity',
++            'Dew Point',
++        ),
++        'types' : (
++            constants.SENSOR_TEMPERATURE,
++            constants.SENSOR_RELATIVE_HUMIDITY,
++            constants.SENSOR_TEMPERATURE,
++        ),
++    }
++
++
++    def __init__(self, *args, **kwargs):
++        super(TempSensorDht2x, self).__init__(*args, **kwargs)
++
++        pin_1_name = kwargs['pin_1_name']
++
++        logger.warning('Initializing [%s] DHT temperature device (kernel driver)', self.name)
++
++
++        # Accept the same pin names as the blinka sensors (D24), or a bare number
++        m = re.search(r'(\d+)$', str(pin_1_name))
++        if not m:
++            raise DeviceControlException('Invalid pin for kernel DHT sensor: {0:s}'.format(str(pin_1_name)))
++
++        gpio = int(m.group(1))
++
++
++        # The overlay names the IIO device after its node, dht11@<gpio in hex>
++        dht_devices = dict()
++        for name_file in sorted(Path('/sys/bus/iio/devices').glob('iio:device*/name')):
++            try:
++                with io.open(name_file, 'r') as f:
++                    dev_name = f.readline().strip()
++            except OSError:
++                continue
++
++            if dev_name.split('@')[0] == 'dht11':
++                dht_devices[dev_name] = name_file.parent
++
++
++        device_dir = dht_devices.get('dht11@{0:x}'.format(gpio))
++
++        if not device_dir and len(dht_devices) == 1:
++            # node not named after the pin (e.g. a custom device tree)
++            dev_name, device_dir = list(dht_devices.items())[0]
++            if '@' in dev_name:
++                device_dir = None  # named after a different pin
++
++
++        if not device_dir:
++            raise DeviceControlException(
++                'Kernel DHT device for GPIO{0:d} not found (found: {1:s}) - add dtoverlay=dht11,gpiopin={0:d} to config.txt'.format(
++                    gpio,
++                    ', '.join(dht_devices.keys()) or 'none',
++                )
++            )
++
++
++        logger.info('[%s] Using kernel DHT device %s', self.name, device_dir)
++
++        self.dht = _KernelDhtReader(device_dir)
+diff --git a/indi_allsky/flask/forms.py b/indi_allsky/flask/forms.py
+index 2eb74f99..a764338f 100644
+--- a/indi_allsky/flask/forms.py
++++ b/indi_allsky/flask/forms.py
+@@ -4118,6 +4118,7 @@ class IndiAllskyConfigForm(FlaskForm):
+         ),
+         'Temperature Sensors' : (
+             ('kernel_temp_sensor_ds18x20_w1', 'DS18x20 - Temp (1 slot)'),
++            ('kernel_temp_sensor_dht', 'DHT11/DHT21/DHT22 [kernel driver] - Temp/RH/DP (3 slots)'),
+             ('blinka_temp_sensor_dht22', 'DHT22/AM2302 - Temp/RH/DP (3 slots)'),
+             ('blinka_temp_sensor_dht21', 'DHT21/AM2301 - Temp/RH/DP (3 slots)'),
+             ('blinka_temp_sensor_dht11', 'DHT11 - Temp/RH/DP (3 slots)'),
+-- 
+2.43.0
+

@@ -1,0 +1,18 @@
+# Allowlist: only the paths below are tracked. Anything new stays out until
+# it is added here, so secrets (.env) and big or retired folders (darks/, old/,
+# astride/, dewheater/) can't be committed by accident. meteors/ is its own
+# repo (github.com/ennui2342/allsky-meteors).
+/*
+!/.gitignore
+!/README.md
+!/CLAUDE.md
+!/RUNBOOK.md
+!/lens/
+!/meteors-deploy/
+!/pi-config/
+!/tools/
+!/upstream/
+!/zephyr-site/
+
+__pycache__/
+.DS_Store
