@@ -22,4 +22,9 @@ The meteor scorer has its own repo:
 This is a personal setup, shared in case it helps other indi-allsky users;
 hostnames and addresses are for this network.
 
+## Licence
+
+MIT (`LICENSE`), except the patches in `upstream/`, which change indi-allsky
+and so fall under its GPL-3.0 licence.
+
 Written with AI assistance (Claude Code).
