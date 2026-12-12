@@ -1577,3 +1577,9 @@ Fitting checklist:
   the Pi). Left out: `meteors/` (own repo), `.env`, and the retired `old/`,
   `darks/`, `astride/`, `dewheater/`, `disable_leds.sh`. The temporary web UI
   install password removed from this file (it was changed on 2026-11-20).
+- 2026-12-12 — First clear night in a while (12-11/12): no meteors; 9
+  possibles, two of them obvious aircraft that were pieces of trails already
+  vetoed (one split off in the same frame, one following on 1.6 deg off the
+  previous frame's path). Track linking now covers both (allsky-meteors
+  c0a969d, image 1.20261212.19, live 18:59 via Flux). Chance links measured
+  with `tools/track_chance.py`: 0.2-0.7% of streaks on clear nights.
