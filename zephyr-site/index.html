@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>All-sky · Zephyr</title>
-<meta name="description" content="Live all-sky camera from near Cambridge, UK: the whole sky, every 15 seconds, with last night's timelapse, star trails and keogram.">
+<meta name="description" content="Live all-sky camera from near Cambridge, UK: the whole sky, every 15 seconds, with last night's meteors, timelapse, star trails and keogram.">
 <meta name="color-scheme" content="dark">
 <!--
   All-sky tab of zephyr.ecafe.org, served at /allsky/. Source of truth:
@@ -13,8 +13,9 @@
   seg, zs-header/zs-footer) come from /_site/ (master copy in the k8s repo,
   allsky/zephyr-shared/); only this tab's own layout is below. Uses only read-only
   endpoints on the public allowlist, plus /weather/weather.json (the Weather tab's
-  data, written every 5 min by the Zephyr WeeWX skin, ~/projects/weewx/zephyr/).
-  No external scripts, fonts or trackers.
+  data, written every 5 min by the Zephyr WeeWX skin, ~/projects/weewx/zephyr/),
+  and /allsky/meteors/ (meteors.json + images, published by the allsky-meteors
+  scorer after every pass). No external scripts, fonts or trackers.
 -->
 <link rel="stylesheet" href="/_site/zephyr.css">
 <script src="/_site/nav.js" defer></script>
@@ -37,6 +38,17 @@
   video, .media img { width: 100%; border-radius: 10px; background: #000; display: block; }
   .keogram img { image-rendering: auto; }
   .seg { margin-bottom: 10px; }
+
+  .meteors { margin-top: 16px; }
+  .meteors .lead { margin: 0 0 12px; }
+  .meteor-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .meteor { margin: 0; min-width: 0; }
+  .meteor a { display: block; }
+  .meteor img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #000; display: block; }
+  .meteor figcaption { margin-top: 6px; font-size: .85rem; color: var(--muted); }
+  .meteor figcaption b { color: var(--text); font-weight: 600; }
+  .meteor .chip { margin-top: 4px; }
+  .meteors .note { margin: 12px 0 0; font-size: .85rem; }
 
   .explain { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 16px; }
   .explain p { margin: 0; color: var(--muted); }
@@ -94,6 +106,13 @@
     </div>
   </div>
 
+  <section class="card meteors" aria-label="Meteors">
+    <h2>Meteors <small>last 30 nights</small></h2>
+    <p class="lead" id="meteor-lead">Loading&hellip;</p>
+    <div class="meteor-list" id="meteor-list"></div>
+    <p class="note muted">Picked out of every frame automatically, so the odd satellite or aircraft may slip through. Under a town sky the camera only catches the brighter ones. Tap a meteor for the whole frame.</p>
+  </section>
+
   <div class="media">
     <section class="card" aria-label="Timelapse">
       <h2>Timelapse</h2>
@@ -130,6 +149,10 @@
     <section class="card">
       <h3>Star trails</h3>
       <p>Stacking a night's frames shows the Earth's rotation: stars draw arcs around Polaris, near the top of the image. Gaps in the arcs are clouds passing over.</p>
+    </section>
+    <section class="card">
+      <h3>Meteors</h3>
+      <p>A meteor is a grain of comet or asteroid dust burning up about 100&nbsp;km overhead, gone in under a second. Software compares each frame with the ones either side, keeps new streaks of light, and rules out satellites (from their published orbits), aircraft (blinking lights, trails that carry on into the next frame) and cloud. A shower name means the streak points back to that shower's radiant.</p>
     </section>
     <section class="card">
       <h3>The kit</h3>
@@ -279,14 +302,57 @@
   }
   document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => loadTimelapse(b.dataset.night)));
 
+  // ---- Meteors -------------------------------------------------------------------
+  const METEORS = "/allsky/meteors/";
+  const COMPASS8 = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`); }
+  function nightName(night) {
+    const d = new Date(night + "T12:00:00");
+    const next = new Date(d.getTime() + 86400000);
+    const fmt = (x, o) => x.toLocaleDateString([], o);
+    return d.getMonth() === next.getMonth()
+      ? `the night of ${fmt(d, { day: "numeric" })}–${fmt(next, { day: "numeric", month: "short" })}`
+      : `the night of ${fmt(d, { day: "numeric", month: "short" })}–${fmt(next, { day: "numeric", month: "short" })}`;
+  }
+  function where(m) {
+    if (m.alt_deg === null || m.az_deg === null) return "";
+    const height = m.alt_deg >= 60 ? "High" : (m.alt_deg >= 30 ? "Halfway up" : "Low");
+    return `${height} in the ${COMPASS8[Math.round(m.az_deg / 45) % 8]}`;
+  }
+  async function refreshMeteors() {
+    try {
+      const doc = await getJSON(METEORS + "meteors.json");
+      const last = doc.nights && doc.nights[0];
+      const total = doc.meteors.length;
+      let lead = "";
+      if (last) {
+        const n = last.meteors;
+        lead = n ? `${n} meteor${n > 1 ? "s" : ""} on ${nightName(last.night)}.` : `None on ${nightName(last.night)}.`;
+        if (total > n) lead += ` ${total} in the last 30 nights.`;
+      }
+      $("meteor-lead").textContent = lead || "No nights scored yet.";
+      $("meteor-list").innerHTML = doc.meteors.slice(0, 24).map((m) => {
+        const t = new Date(m.time);
+        const when = `${t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+        const img = `<img src="${METEORS + esc(m.crop)}" alt="Meteor at ${esc(when)}" loading="lazy">`;
+        return `<figure class="meteor">${m.frame ? `<a href="${METEORS + esc(m.frame)}" target="_blank" rel="noopener">${img}</a>` : img}
+          <figcaption><b>${esc(when)}</b><br>${esc(where(m))}${m.length_deg ? ` · ${Math.round(m.length_deg)}° long` : ""}
+          ${m.shower_name ? `<br><span class="chip">${esc(m.shower_name)}</span>` : ""}</figcaption></figure>`;
+      }).join("");
+    } catch (e) {
+      $("meteor-lead").textContent = "Meteor results aren't available right now.";
+    }
+  }
+
   // ---- Start ------------------------------------------------------------------
-  refreshSky(); refreshAstro(); refreshWeather();
+  refreshSky(); refreshAstro(); refreshWeather(); refreshMeteors();
   loadTimelapse(1);
   mediaWithFallback($("keogram"), $("keogram-empty"), `${BASE}latestkeogram?camera_id=1&night=1`);
   mediaWithFallback($("startrail"), $("startrail-empty"), `${BASE}lateststartrail?camera_id=1`);
   setInterval(refreshSky, 15000);
   setInterval(refreshAstro, 120000);
   setInterval(refreshWeather, 60000);
+  setInterval(refreshMeteors, 600000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshSky(); refreshWeather(); } });
 })();
 </script>
