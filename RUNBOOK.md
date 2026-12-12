@@ -1583,3 +1583,10 @@ Fitting checklist:
   previous frame's path). Track linking now covers both (allsky-meteors
   c0a969d, image 1.20261212.19, live 18:59 via Flux). Chance links measured
   with `tools/track_chance.py`: 0.2-0.7% of streaks on clear nights.
+- 2026-12-12 — Meteor strip on zephyr.ecafe.org/allsky/: the scorer now
+  writes `public/` (meteors.json + a crop and a marked frame per meteor, the
+  `meteor` class only, last 30 nights) after every pass (allsky-meteors
+  4b65720, image 1.20261212.20), and the page reads it from
+  `/allsky/meteors/`. Serving it (nginx mount of the allsky-meteors PVC's
+  `public/`, allowlist, new index.html): tm e9a1ad1b. Live straight away at
+  the user's choice; they review the page each morning.
