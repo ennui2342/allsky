@@ -1590,3 +1590,13 @@ Fitting checklist:
   `/allsky/meteors/`. Serving it (nginx mount of the allsky-meteors PVC's
   `public/`, allowlist, new index.html): tm e9a1ad1b. Live straight away at
   the user's choice; they review the page each morning.
+- 2026-12-13 — First morning review of the meteor strip: of 15 meteors, 8
+  were glints in raindrops on the dome (11-30, 12-02), 4 aircraft, 3 real.
+  New vetoes: wet (drop-shaped dark patches in the new light within ~25 deg
+  of the streak, >= 3 per mille) and cloud when the whole new-light image is
+  noisy (>= 5); a streak with a frame missing on one side is at most a
+  possible. Rule changes now reach older nights: `RULES` in scorer.py, and
+  each run rechecks candidates scored under older rules (the 11-29 aircraft
+  had been scored before the track rules). Checked on 8 nights of cluster
+  frames: only the 3 real meteors and one aircraft (12-05, two parallel
+  dashes, not caught yet) remain. allsky-meteors a19477f (PR 12).
