@@ -1608,3 +1608,8 @@ Fitting checklist:
   (adsb.lol dump) shows an A321 overhead then, but its trail is the next
   frame's streak (within 1.5 deg; camera clock ~19 s behind), and 21:24:05
   is 6.5-12 deg off its track. allsky-meteors 7cc6333 (PR 13), RULES 2.
+- 2026-12-13 (later still) — The recheck had reclassed the 11-23 17:37:26
+  meteor as TANDEM-X (0.69 deg) using today's orbits run back three weeks.
+  It now keeps the first pass's satellite verdicts on frames over 3 days old
+  (allsky-meteors 199eb1d, PR 14, RULES 3); the meteor is back. Page now: the
+  meteors of 11-21, 11-23, 11-27 and 12-12 (probably), plus the 12-05 aircraft.
