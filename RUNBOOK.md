@@ -1600,3 +1600,11 @@ Fitting checklist:
   had been scored before the track rules). Checked on 8 nights of cluster
   frames: only the 3 real meteors and one aircraft (12-05, two parallel
   dashes, not caught yet) remain. allsky-meteors a19477f (PR 12).
+- 2026-12-13 (later) — The sky-noise cloud veto now spares long, thin,
+  clean streaks (cloud dims a meteor but doesn't distort it; wet stays
+  strict). Bright meteors injected into cloudy nights: 47 of 61 that the
+  noise or wet vetoes had removed would now get through; no real artefact
+  does. 12-12 21:24:05, first called an aircraft, is probably a meteor: ADS-B
+  (adsb.lol dump) shows an A321 overhead then, but its trail is the next
+  frame's streak (within 1.5 deg; camera clock ~19 s behind), and 21:24:05
+  is 6.5-12 deg off its track. allsky-meteors 7cc6333 (PR 13), RULES 2.
