@@ -1109,6 +1109,20 @@ Log:
   under the camera temperature, top left (user sensor slot 1 is
   `SENSOR_USER_DEW_HEATER_LEVEL`; the built-in `{dew_heater_status}` only
   gives On/Off). Backup `~/cfg_backup_20261204_1434_predew.json`.
+- 2026-12-15 recheck after the white-balance change (tm 3ddcb235):
+  - Meteor scorer colour rules kept (COLOUR_VAR_MIN 0.15, COLOUR_FLIPS_MIN
+    5). Since the change, aircraft swap red/green more (47 % with 5+ flips,
+    was 15 %); meteors and possibles 0-2 flips; satellites 0-4 bar one
+    glinting LARES pass (6). Median streak colour (B,G,R) 0.31/0.33/0.36 ->
+    0.24/0.33/0.43. Clear-ish nights since the change: only 12-07 and 12-11.
+  - Lens: VIRTUALSKY and LENS_* on the Pi hold the solved values, and the
+    scorer's satellite veto matches predicted tracks to 0.25-0.75 deg.
+  - Star colour: not settled. Raw FITS 12-14 19:54, 20:54, 21:54 (hazy,
+    45-117 moving stars per frame) gave R/G 0.94-1.07, B/G 0.68-0.71,
+    i.e. B/G ~0.63 after WBB 0.90, not neutral, and unlike 11-29's B/G 1.1.
+    Sunlit satellites also went warm (R/G 1.06 -> 1.12, B/G 0.94 -> 0.85).
+    Recheck on raw FITS from a properly clear night before touching WBB;
+    FITS are kept one day, so copy them the morning after.
 
 ### Detection mask (`DETECT_MASK`)  `[live 2026-11-22 23:03]`
 
