@@ -889,7 +889,20 @@ prompts for name (default AllSky) + password; `uninstall` reverses it;
   5 min and changes that last under 2 min, and it stops after 6 restarts an
   hour (logs "leaving the hotspot alone"). After editing the script:
   `sudo ~/allsky-ap-setup.sh update` (keeps the name + password).
-- **mDNS name:** avahi renamed itself `indi-allsky-2.local`, then `-3`, after
+- **Stuck-on-fallback probe (2026-12-16):** the chip can't run the hotspot and
+  the client on different channels, so once the hotspot fell back to channel 6
+  it could keep wlan0 off a home access point on 3 or 4 for good. Now, after
+  5 min off the home Wi-Fi with the hotspot on the fallback channel, if a scan
+  sees `epigone` (or sees nothing, then hourly) the watchdog stops the hotspot
+  for up to 3 min, at most every 15 min. Travelling, `epigone` never shows.
+- **Uplink check (2026-12-16):** `epigone` is three access points (workshop,
+  lounge, upstairs) linked by powerline; one can lose its backhaul and keep
+  the Pi associated with no traffic (06:01-09:40 that day). Each minute the
+  watchdog pings the router over wlan0: 5 min of failures -> `wpa_cli
+  reassociate`; still failing 10 min later -> `bssid_ignore` that access point
+  for an hour and reassociate; at most 4 kicks an hour. Logs `journalctl -t
+  allsky-uplink`. Runs even with the hotspot disabled.
+ avahi renamed itself `indi-allsky-2.local`, then `-3`, after
   "Host name conflict" during the 2026-11-22 network flapping (it was also
   announcing the hotspot's 192.168.4.1 on ap0). Fixed by restricting it to
   wlan0: `allow-interfaces=wlan0` in `/etc/avahi/avahi-daemon.conf`, then
@@ -1647,3 +1660,6 @@ Fitting checklist:
   `meteors-deploy/` for the scorer's ConfigMap (tm 43c165c1). Confirm with a
   plate solve (`lens/`) on the next clear night: the foreground gives the
   angle to about 0.3 deg and can't see a tilt.
+- 2026-12-16 — Hotspot watchdog: probe when stuck on the fallback channel, and
+  the uplink check (both in §6 AllSky hotspot). Install with `sudo
+  ~/allsky-ap-setup.sh update`.

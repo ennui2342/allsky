@@ -22,6 +22,14 @@
 #   6, but only after 90 s at start, or 5 min while running, so a brief drop
 #   doesn't pull the radio off the home channel. No more than 6 restarts an
 #   hour: a 2026-11-22 restart loop knocked the Pi off the home Wi-Fi.
+# - The chip can only use one channel, so a hotspot on channel 6 can keep wlan0
+#   off a home Wi-Fi on another channel. While the Pi is off the home Wi-Fi but
+#   can see it in a scan, the watchdog stops the hotspot for up to 3 minutes
+#   (at most every 15) so wlan0 can rejoin.
+# - Uplink check (every minute, hotspot or not): wlan0 associated but the router
+#   not answering ping for 5 minutes -> reassociate; still failing 10 minutes
+#   later -> avoid that access point for an hour and reassociate. Logs:
+#   journalctl -t allsky-uplink.
 # - Home Wi-Fi on a 5 GHz radar (DFS) channel, 52-144: the hotspot can't share
 #   it and won't start; it logs why (journalctl -t allsky-ap), and the
 #   watchdog starts it once the home Wi-Fi moves off that channel.
@@ -142,6 +150,51 @@ wlan0_channel() {
 wlan0_linked() { iw dev wlan0 link 2>/dev/null | grep -q 'freq:'; }
 EOF
 
+    cat > "$LIB/uplink.sh" <<'EOF'
+# Sourced by allsky-ap-watchdog. wlan0 associated but the router unreachable
+# (2026-12-16: an access point kept the Pi associated but passed no traffic
+# for 3.5 hours, and neither wpa_supplicant nor the hotspot noticed). After 5
+# minutes of failed pings, reassociate; if that hasn't helped 10 minutes
+# later, keep away from that access point for an hour and reassociate. At
+# most 4 kicks an hour.
+UP=/run/allsky-ap/uplink
+install -d -m 700 "$UP"
+
+uplink_log() { logger -t allsky-uplink "$*"; echo "$*"; }
+
+# Forget an access point ignored over an hour ago.
+if [ -n "$(find "$UP/ignored" -mmin +60 2>/dev/null)" ]; then
+    wpa_cli -i wlan0 bssid_ignore clear >/dev/null 2>&1
+    uplink_log "no longer avoiding $(cat "$UP/ignored")"
+    rm -f "$UP/ignored"
+fi
+
+gw=$(ip -4 route show default dev wlan0 2>/dev/null | awk '{print $3; exit}')
+if ! wlan0_linked || [ -z "$gw" ] || ping -c 3 -W 2 -I wlan0 "$gw" >/dev/null 2>&1; then
+    rm -f "$UP/failing-since"
+else
+    [ -f "$UP/failing-since" ] || { touch "$UP/failing-since"; uplink_log "router $gw not answering"; }
+    kicks=$(journalctl -t allsky-uplink --since -1h --no-pager 2>/dev/null | grep -c 'kick:')
+    bssid=$(iw dev wlan0 link 2>/dev/null | awk '/^Connected to/{print $3}')
+    if [ "$kicks" -lt 4 ] && [ -n "$(find "$UP/failing-since" -mmin +5 2>/dev/null)" ]; then
+        if [ -z "$(find "$UP/kicked" -mmin -10 2>/dev/null)" ] && [ ! -f "$UP/kicked-once" ]; then
+            uplink_log "kick: router $gw unreachable for 5 min via $bssid; reassociating"
+            wpa_cli -i wlan0 reassociate >/dev/null
+            touch "$UP/kicked" "$UP/kicked-once"
+        elif [ -z "$(find "$UP/kicked" -mmin -10 2>/dev/null)" ]; then
+            uplink_log "kick: still no router via $bssid; avoiding it for an hour"
+            wpa_cli -i wlan0 bssid_ignore "$bssid" >/dev/null
+            echo "$bssid" > "$UP/ignored"
+            wpa_cli -i wlan0 reassociate >/dev/null
+            touch "$UP/kicked"
+            rm -f "$UP/kicked-once"
+        fi
+    fi
+fi
+# a healthy run ends the episode
+[ -f "$UP/failing-since" ] || rm -f "$UP/kicked-once"
+EOF
+
     cat > /usr/local/sbin/allsky-ap-run <<'EOF'
 #!/bin/bash
 # allsky-ap.service: create ap0 next to wlan0 and run hostapd on wlan0's channel.
@@ -224,8 +277,27 @@ restart() {
     systemctl restart allsky-ap.service
 }
 
+. /usr/local/lib/allsky-ap/uplink.sh   # runs whether or not the hotspot is enabled
+
 systemctl is-enabled --quiet allsky-ap.service || exit 0
 install -d -m 700 "$RUN"
+
+# Probe: the hotspot is stopped so wlan0 can rejoin the home Wi-Fi on another
+# channel (below). Start it again once wlan0 is back, or after 3 minutes.
+if [ -f "$RUN/probe-since" ]; then
+    if wlan0_linked; then
+        log "home Wi-Fi back during probe; starting hotspot"
+    elif [ -n "$(find "$RUN/probe-since" -mmin +3 2>/dev/null)" ]; then
+        log "home Wi-Fi didn't come back during probe; starting hotspot"
+    else
+        exit 0
+    fi
+    rm -f "$RUN/probe-since" "$RUN/unlinked-since" "$RUN/pending"
+    touch "$RUN/probed"
+    systemctl start allsky-ap.service
+    exit 0
+fi
+
 state=$(systemctl show -p ActiveState --value allsky-ap.service)
 if [ "$state" = inactive ] || [ "$state" = failed ]; then
     wlan0_channel || exit 0      # DFS: nothing to do until it moves
@@ -242,7 +314,33 @@ if ! wlan0_linked; then
     if [ -n "$(find "$RUN/unlinked-since" -mmin +5 2>/dev/null)" ] &&
        [ "$(cat "$RUN/channel" 2>/dev/null)" != "$FALLBACK_CHANNEL" ]; then
         restart "no home Wi-Fi for 5 min; moving to channel $FALLBACK_CHANNEL"
+        exit 0
     fi
+    # The chip runs the hotspot and the client on one channel only, so a
+    # hotspot on the fallback channel can keep wlan0 from rejoining a home
+    # Wi-Fi on another one, and the hotspot only follows once wlan0 is back.
+    # Break that: if the home network shows up in a scan (or scans see
+    # nothing at all, so we can't tell), stop the hotspot for up to 3 minutes,
+    # at most every 15 minutes. Travelling, the home network never shows, so
+    # the hotspot stays up.
+    [ "$(cat "$RUN/channel" 2>/dev/null)" = "$FALLBACK_CHANNEL" ] || exit 0
+    [ -n "$(find "$RUN/unlinked-since" -mmin +5 2>/dev/null)" ] || exit 0
+    if [ -n "$(find "$RUN/probed" -mmin -15 2>/dev/null)" ]; then exit 0; fi
+    home=$(wpa_cli -i wlan0 list_networks 2>/dev/null | awk -F'\t' 'NR > 1 && $2 != "" {print $2}')
+    seen=$(wpa_cli -i wlan0 scan_results 2>/dev/null | awk -F'\t' 'NR > 1 {print $5}')
+    wpa_cli -i wlan0 scan >/dev/null 2>&1     # fresh results for the next check
+    if [ -z "$seen" ]; then
+        # blind: probe hourly, not every 15 min
+        if [ -n "$(find "$RUN/probed" -mmin -60 2>/dev/null)" ]; then exit 0; fi
+        why="no scan results"
+    elif [ -n "$home" ] && grep -qxFf <(echo "$home") <<< "$seen"; then
+        why="home Wi-Fi in range"
+    else
+        exit 0
+    fi
+    log "$why but not joined; stopping the hotspot for up to 3 min so wlan0 can rejoin"
+    touch "$RUN/probe-since"
+    systemctl stop allsky-ap.service
     exit 0
 fi
 rm -f "$RUN/unlinked-since"
@@ -277,7 +375,7 @@ EOF
 
     cat > "$UNITS/allsky-ap-watchdog.service" <<'EOF'
 [Unit]
-Description=Restart the AllSky hotspot if it died or the home Wi-Fi changed channel
+Description=Restart the AllSky hotspot if it died or the home Wi-Fi changed channel, and rejoin the home Wi-Fi if the router stops answering
 
 [Service]
 Type=oneshot
@@ -300,7 +398,8 @@ EOF
 update_ap() {
     [ -f "$ETC/ap.env" ] || { echo "Not installed; use install." >&2; exit 1; }
     write_files
-    rm -f /run/allsky-ap/pending /run/allsky-ap/unlinked-since /run/allsky-ap/gave-up
+    rm -f /run/allsky-ap/pending /run/allsky-ap/unlinked-since /run/allsky-ap/gave-up \
+          /run/allsky-ap/probe-since /run/allsky-ap/probed
     systemctl daemon-reload
     if systemctl is-enabled --quiet allsky-ap.service; then
         systemctl restart allsky-ap.service
