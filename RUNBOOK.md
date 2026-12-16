@@ -1663,3 +1663,9 @@ Fitting checklist:
 - 2026-12-16 — Hotspot watchdog: probe when stuck on the fallback channel, and
   the uplink check (both in §6 AllSky hotspot). Install with `sudo
   ~/allsky-ap-setup.sh update`.
+- 2026-12-16 — 13 Dec 17:11:31 on the meteor strip was half of a strobing
+  aircraft trail, split at a dim stretch (4.6 deg gap, in line); the beaded
+  half had been vetoed. The "follows on" track rule now applies within a
+  frame too, and TRACK_RULES makes `run` relink the last 30 nights once
+  without re-analysing frames (safe after today's turn). allsky-meteors
+  1eca29c (PR 16).
