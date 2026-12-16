@@ -1146,7 +1146,12 @@ M=~/allsky-mask; python3 ~/make-detect-mask.py $M/ref_moonlit_20261122_2301.png 
 ```
 
 Rebuild if the camera is moved or rotated, or the lens offset changes (the
-geometry constants are at the top of the script). After the 2026-11 tree leaf
+geometry constants are at the top of the script).
+2026-12-16: the camera was turned 7.25 deg, and the mask was rotated about the
+lens centre (raw (609, 556)) rather than rebuilt, keeping the old circular
+limit. The previous mask is `detect_mask_20261122.png`; a daytime frame after
+the turn is `day_20261216_0946_rotated.jpg`. Rebuild properly on the next
+moonlit overcast night (the old `ref_moonlit` frame is now 7 deg out). After the 2026-11 tree leaf
 fall the branches are bare; in summer the canopy is bigger, so expect to
 rebuild then.
 
@@ -1627,3 +1632,18 @@ Fitting checklist:
   It now keeps the first pass's satellite verdicts on frames over 3 days old
   (allsky-meteors 199eb1d, PR 14, RULES 3); the meteor is back. Page now: the
   meteors of 11-21, 11-23, 11-27 and 12-12 (probably), plus the 12-05 aircraft.
+- 2026-12-16 — The Pi's home Wi-Fi went bad from 06:01 UTC: uploads timed out,
+  then "No route to host"; its logs reached Loki only in bursts, and from 09:18
+  it didn't answer ping or ssh. The Pi itself was healthy (capturing, no
+  undervoltage, hotspot up, no brcmfmac errors), so the cause is unknown.
+  Mark power cycled it about 09:40, and it has worked since. The burst-wise
+  logs made AllskyNoFrames and AllskyHealthLogMissing fire and clear
+  repeatedly; better resolve handling filed for the k8s agent (tm d1b63243).
+- 2026-12-16 — The power cycle turned the camera about 7.25 deg anticlockwise
+  in the image (from the house and trees in frames 09:41 and 09:46, pivot at the
+  lens centre). LENS_AZIMUTH 5.3 -> 358.0 (backup
+  `~/cfg_backup_20261216_prerotate.json`); the N label moved as expected.
+  DETECT_MASK rotated to match (see Detection mask). Same values in
+  `meteors-deploy/` for the scorer's ConfigMap (tm 43c165c1). Confirm with a
+  plate solve (`lens/`) on the next clear night: the foreground gives the
+  angle to about 0.3 deg and can't see a tilt.
