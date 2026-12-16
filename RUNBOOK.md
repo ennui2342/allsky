@@ -1674,8 +1674,8 @@ Fitting checklist:
   plate solve (`lens/`) on the next clear night: the foreground gives the
   angle to about 0.3 deg and can't see a tilt.
 - 2026-12-16 — Hotspot watchdog: probe when stuck on the fallback channel, and
-  the uplink check (both in §6 AllSky hotspot). Install with `sudo
-  ~/allsky-ap-setup.sh update`.
+  the uplink check (both in §6 AllSky hotspot). Installed 10:00 with `sudo
+  ~/allsky-ap-setup.sh update`; watchdog runs clean, router ping fine.
 - 2026-12-16 — 13 Dec 17:11:31 on the meteor strip was half of a strobing
   aircraft trail, split at a dim stretch (4.6 deg gap, in line); the beaded
   half had been vetoed. The "follows on" track rule now applies within a
