@@ -931,10 +931,23 @@ Memory queue only, drops when the cluster is unreachable.
   indiserver, indi-allsky-web, indi-allsky-upgrade, kernel, else the program
   name, e.g. hostapd, allsky-ap), `facility`, `severity`.
 - Alerts (k8s `monitoring/loki-rules-allsky.yaml`, all `namespace=allsky`,
-  warning → tm !2 + Discord): AllskyNoFrames (no frame 10 min),
-  AllskyUploadsFailing (>10 upload failures / 15 min), AllskyUndervoltage,
-  AllskyTraceback.
-- **Before travelling / a deliberate long shutdown, silence them:**
+  warning → tm !2 + Discord). Since 2026-12-16 (k8s b03b137, tm d1b63243):
+  - **AllskyHealthLogMissing is the one "Pi off the network" alert** (Pi down,
+    bad link, or the health timer stopped): fires once 2 of the last hour's ~10
+    health lines are missing, clears only after 9 are back (~50 min of steady
+    reporting), so a flaky link is one alert, not a flap.
+  - AllskyNoFrames = a capture fault on a Pi that is still reporting (camera
+    off USB, capture hung): no frame for 15 min.
+  - AllskyUploadsFailing (>3 upload failures / 5 min, held 15 min) and
+    AllskyTraceback.
+  - NoFrames, UploadsFailing and Traceback are held back while the health line
+    is unsteady (<9 an hour), as they'd only be HealthLogMissing's knock-ons.
+  - AllskyUndervoltage, plus the health-line and log rules (SoC hot, throttled,
+    disk, DHT, encode, camera dropped, hotspot, Wi-Fi driver, rebooted...): the
+    full list is in the k8s file.
+- **Before travelling / a deliberate long shutdown, silence them** (all of
+  `namespace=allsky`, or just AllskyHealthLogMissing, which is the one that
+  fires when the Pi is off):
   `kubectl exec -n monitoring alertmanager-kube-prometheus-stack-alertmanager-0
   -c alertmanager -- amtool --alertmanager.url=http://localhost:9093 silence add
   namespace=allsky --duration=14d --comment=travelling` (or the Alertmanager UI,
@@ -1669,3 +1682,7 @@ Fitting checklist:
   frame too, and TRACK_RULES makes `run` relink the last 30 nights once
   without re-analysing frames (safe after today's turn). allsky-meteors
   1eca29c (PR 16).
+- 2026-12-16 — Alerts reworked by the k8s agent so a flaky link doesn't flap
+  (k8s b03b137, tm d1b63243): AllskyHealthLogMissing is now the one "Pi off the
+  network" alert (~50 min to clear), AllskyNoFrames means a capture fault on a
+  reporting Pi (15 min). §6 "Remote logs + alerts" updated.
