@@ -1719,3 +1719,9 @@ Fitting checklist:
   06:01 outage and the refused joins at 09:42 and 10:00. The lounge unit moved
   from channel 3 to 2 between 10 and 17 Dec. Left on auto: the units sync
   settings, so a fixed channel would put all of them on the same one.
+- 2026-12-17 — Meteor scorer: frames re-sent after an outage were marked done
+  without being looked at (neighbours went by id, and re-sends arrive newest
+  first). It now goes by time taken and re-scores late frames of the last 8
+  nights itself, so a re-send needs no manual re-run. allsky-meteors db2ad05
+  (PR 17), image 1.20261217.27. First run 12:20 re-scored 350 frames of 14-16
+  Dec: no new meteors, one possible (16 Dec 06:43:18).
