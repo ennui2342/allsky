@@ -26,6 +26,10 @@
 #   off a home Wi-Fi on another channel. While the Pi is off the home Wi-Fi but
 #   can see it in a scan, the watchdog stops the hotspot for up to 3 minutes
 #   (at most every 15) so wlan0 can rejoin.
+# - Restarting the hotspot also drops wlan0 (driver quirk), so the watchdog puts
+#   wlan0 back on the access point it was on. Every 15 min it also looks for one
+#   at least 8 dB stronger and moves to it (at most hourly, and not while a
+#   phone is on the hotspot).
 # - Uplink check (every minute, hotspot or not): wlan0 associated but the router
 #   not answering ping for 5 minutes -> reassociate; still failing 10 minutes
 #   later -> avoid that access point for an hour and reassociate. Logs:
@@ -148,6 +152,32 @@ wlan0_channel() {
 }
 
 wlan0_linked() { iw dev wlan0 link 2>/dev/null | grep -q 'freq:'; }
+wlan0_bssid() { iw dev wlan0 link 2>/dev/null | awk '/^Connected to/{print $3}'; }
+
+# Stop the hotspot, put wlan0 on access point $1, start the hotspot again (it
+# takes wlan0's channel). Stopping ap0 makes this chip's driver drop wlan0 too,
+# and wpa_supplicant then ignores the access point it was on for 10 s or more:
+# on 2026-12-17 that left the Pi on a weak one for good. So clear that list
+# (keeping what the uplink check avoids) and ask for $1 by name if wlan0 lands
+# elsewhere. Returns 1 if it isn't on $1 after about 45 s; the hotspot starts
+# either way.
+hotspot_restart_on() {
+    local want=$1 avoid i ok=1
+    avoid=$(cat /run/allsky-ap/uplink/ignored 2>/dev/null)
+    systemctl stop allsky-ap.service
+    sleep 1
+    wpa_cli -i wlan0 bssid_ignore clear >/dev/null 2>&1
+    [ -z "$avoid" ] || wpa_cli -i wlan0 bssid_ignore "$avoid" >/dev/null 2>&1
+    for i in $(seq 15); do
+        sleep 3
+        if [ "$(wlan0_bssid)" = "$want" ]; then ok=0; break; fi
+        # give it time to settle first; ask at 15 s and 30 s
+        case $i in 5|10) wpa_cli -i wlan0 roam "$want" >/dev/null 2>&1 ;; esac
+    done
+    [ "$ok" -eq 0 ] || log "couldn't join $want; on $(wlan0_bssid) instead"
+    systemctl start allsky-ap.service
+    return "$ok"
+}
 EOF
 
     cat > "$LIB/uplink.sh" <<'EOF'
@@ -261,6 +291,7 @@ EOF
 RUN=/run/allsky-ap
 MAX_RESTARTS=6                   # per hour; more means something is looping
 
+# restart <reason> [<access point wlan0 should be on afterwards>]
 restart() {
     local n
     n=$(journalctl -t allsky-ap --since -1h --no-pager 2>/dev/null | grep -c restarting)
@@ -270,11 +301,56 @@ restart() {
             log "$n restarts in the last hour; leaving the hotspot alone for now ($1)"
             touch "$RUN/gave-up"
         fi
-        return
+        return 1
     fi
     log "$1; restarting hotspot"
     rm -f "$RUN/pending" "$RUN/unlinked-since"
-    systemctl restart allsky-ap.service
+    if [ -n "${2:-}" ]; then
+        hotspot_restart_on "$2"
+    else
+        systemctl restart allsky-ap.service
+    fi
+}
+
+# wpa_supplicant doesn't look for a better access point while it's connected, so
+# after any drop the Pi can sit on a weak one for days. Every 15 min, scan; if
+# another access point of the same network is 8 dB or more stronger, and still is
+# a minute later, move to it. Not while a phone is on the hotspot (the move
+# restarts it), at most once an hour, and not to one that refused us in the
+# last 6 hours. 2.4 GHz only.
+BETTER_DB=8
+prefer_stronger() {
+    local cur ssid avoid best
+    if [ ! -f "$RUN/candidate" ] && [ -n "$(find "$RUN/scanned" -mmin -15 2>/dev/null)" ]; then return; fi
+    if [ -n "$(find "$RUN/moved" -mmin -60 2>/dev/null)" ]; then return; fi
+    if iw dev ap0 station dump 2>/dev/null | grep -q '^Station'; then return; fi
+    touch "$RUN/scanned"
+    cur=$(wlan0_bssid)
+    ssid=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p')
+    if [ -z "$cur" ] || [ -z "$ssid" ]; then return; fi
+    avoid=$(cat "$UP/ignored" 2>/dev/null)
+    find "$RUN/refused" -mmin +360 -delete 2>/dev/null
+    avoid="$avoid $(cat "$RUN/refused" 2>/dev/null)"
+    wpa_cli -i wlan0 scan >/dev/null 2>&1
+    sleep 8
+    # bssid / frequency / signal level / flags / ssid
+    best=$(wpa_cli -i wlan0 scan_results 2>/dev/null |
+        SSID_WANT="$ssid" awk -F'\t' -v cur="$cur" -v avoid="$avoid" -v by="$BETTER_DB" '
+            $5 != ENVIRON["SSID_WANT"] || $2 >= 3000 { next }
+            $1 == cur { have = 1; now = $3; next }
+            index(avoid, $1) { next }
+            !found || $3 > sig { found = 1; sig = $3; b = $1 }
+            END { if (have && found && sig - now >= by) print b, sig, now }')
+    if [ -z "$best" ]; then rm -f "$RUN/candidate"; return; fi
+    set -- $best
+    if [ "$(cat "$RUN/candidate" 2>/dev/null)" != "$1" ]; then
+        echo "$1" > "$RUN/candidate"       # look again in a minute
+        return
+    fi
+    rm -f "$RUN/candidate"
+    touch "$RUN/moved"
+    restart "access point $1 is stronger ($2 dBm, $cur is $3); moving to it" "$1" ||
+        echo "$1" > "$RUN/refused"
 }
 
 . /usr/local/lib/allsky-ap/uplink.sh   # runs whether or not the hotspot is enabled
@@ -348,8 +424,9 @@ rm -f "$RUN/unlinked-since"
 wlan0_channel || exit 0          # DFS: hotspot can't follow
 if [ "$(cat "$RUN/channel" 2>/dev/null)" = "$chan" ]; then
     rm -f "$RUN/pending"
+    prefer_stronger
 elif [ "$(cat "$RUN/pending" 2>/dev/null)" = "$chan" ]; then
-    restart "home Wi-Fi moved to channel $chan"
+    restart "home Wi-Fi moved to channel $chan" "$(wlan0_bssid)"
 else
     # wait for the next check (1 min) before following, in case it roams back
     echo "$chan" > "$RUN/pending"
@@ -399,10 +476,20 @@ update_ap() {
     [ -f "$ETC/ap.env" ] || { echo "Not installed; use install." >&2; exit 1; }
     write_files
     rm -f /run/allsky-ap/pending /run/allsky-ap/unlinked-since /run/allsky-ap/gave-up \
-          /run/allsky-ap/probe-since /run/allsky-ap/probed
+          /run/allsky-ap/probe-since /run/allsky-ap/probed \
+          /run/allsky-ap/{candidate,scanned,moved,refused}
     systemctl daemon-reload
     if systemctl is-enabled --quiet allsky-ap.service; then
-        systemctl restart allsky-ap.service
+        # go back to the access point wlan0 is on now; watchdog out of the way
+        . "$LIB/common.sh"
+        local bssid; bssid=$(wlan0_bssid || true)
+        systemctl stop allsky-ap-watchdog.timer allsky-ap-watchdog.service
+        if [ -n "$bssid" ]; then
+            hotspot_restart_on "$bssid" || true
+        else
+            systemctl restart allsky-ap.service
+        fi
+        systemctl start allsky-ap-watchdog.timer
     fi
     sleep 10
     status_ap

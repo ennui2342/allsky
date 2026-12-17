@@ -895,6 +895,19 @@ prompts for name (default AllSky) + password; `uninstall` reverses it;
   5 min off the home Wi-Fi with the hotspot on the fallback channel, if a scan
   sees `epigone` (or sees nothing, then hourly) the watchdog stops the hotspot
   for up to 3 min, at most every 15 min. Travelling, `epigone` never shows.
+- **Back to the same, or a better, access point (2026-12-17):** stopping `ap0`
+  makes the brcmfmac driver drop wlan0 as well, and wpa_supplicant then ignores
+  the access point it was on for 10 s+. So each time the hotspot followed the
+  Pi to the lounge unit's channel, it threw the Pi off it and onto the weaker
+  one, where it stayed (wpa_supplicant doesn't look for a better one while
+  connected). The watchdog now clears that list and puts wlan0 back before
+  restarting the hotspot. Every 15 min it also scans, and moves to a 2.4 GHz
+  access point at least 8 dB stronger on two checks (at most hourly; not while
+  a phone is on the hotspot; not for 6 h to one that refused).
+- **Access points:** lounge `d4:d6:df:7f:fa:9e` = 192.168.0.51 (TL-WPA4220, the
+  best one for the Pi, about -60 dBm, 1.4 MB/s uploads); `98:25:4a:0f:d0:86` =
+  192.168.0.52 (about -70 dBm, 0.4 MB/s); `c0:06:c3:f9:47:8a` = 192.168.0.50,
+  also the DHCP server.
 - **Uplink check (2026-12-16):** `epigone` is three access points (workshop,
   lounge, upstairs) linked by powerline; one can lose its backhaul and keep
   the Pi associated with no traffic (06:01-09:40 that day). Each minute the
@@ -1686,3 +1699,17 @@ Fitting checklist:
   (k8s b03b137, tm d1b63243): AllskyHealthLogMissing is now the one "Pi off the
   network" alert (~50 min to clear), AllskyNoFrames means a capture fault on a
   reporting Pi (15 min). §6 "Remote logs + alerts" updated.
+- 2026-12-17 — zephyr showed the 14 Dec night timelapse as last night's: the 15
+  and 16 Dec videos never uploaded. 15 Dec: Wi-Fi outage. 16 Dec: cut off at
+  60 s, the cluster's Traefik upload limit (tm c6a6df11), because the Pi was on
+  a weak access point at 0.4 MB/s; good nights take 40-50 s. indi-allsky
+  doesn't retry. Re-sent with `misc/upload_sync.py sync --no-syncapi-images`
+  (in `~/indi-allsky`, virtualenv active; `report` lists what is missing).
+  Stills missed on 15-17 Dec (about 960, plus 490 panoramas) not re-sent.
+- 2026-12-17 — Why the Pi left the lounge access point: our hotspot watchdog (§6
+  AllSky hotspot, "Back to the same, or a better, access point"). Script fixed
+  and installed 10:40: wlan0 was back on the lounge unit in 10 s, hotspot on
+  its channel (2), and the 15-min scan didn't disturb either. Moving to a
+  stronger access point is only tested with stubbed Wi-Fi commands so far. Not explained: slow uploads 15 Dec 04:00-09:00, the 16 Dec
+  06:01 outage and the refused joins at 09:42 and 10:00. The lounge unit moved
+  from channel 3 to 2 between 10 and 17 Dec; worth fixing its channel.
