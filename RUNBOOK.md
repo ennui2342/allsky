@@ -1708,7 +1708,8 @@ Fitting checklist:
   Stills missed on 15-17 Dec (about 960, plus 490 panoramas) not re-sent.
 - 2026-12-17 — Why the Pi left the lounge access point: our hotspot watchdog (§6
   AllSky hotspot, "Back to the same, or a better, access point"). Script fixed
-  and tested with stubbed Wi-Fi commands; needs `sudo ~/allsky-ap-setup.sh
-  update` on the Pi. Not explained: slow uploads 15 Dec 04:00-09:00, the 16 Dec
+  and installed 10:40: wlan0 was back on the lounge unit in 10 s, hotspot on
+  its channel (2), and the 15-min scan didn't disturb either. Moving to a
+  stronger access point is only tested with stubbed Wi-Fi commands so far. Not explained: slow uploads 15 Dec 04:00-09:00, the 16 Dec
   06:01 outage and the refused joins at 09:42 and 10:00. The lounge unit moved
   from channel 3 to 2 between 10 and 17 Dec; worth fixing its channel.
