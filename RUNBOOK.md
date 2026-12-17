@@ -1705,7 +1705,12 @@ Fitting checklist:
   a weak access point at 0.4 MB/s; good nights take 40-50 s. indi-allsky
   doesn't retry. Re-sent with `misc/upload_sync.py sync --no-syncapi-images`
   (in `~/indi-allsky`, virtualenv active; `report` lists what is missing).
-  Stills missed on 15-17 Dec (about 960, plus 490 panoramas) not re-sent.
+  Stills missed on 15-17 Dec (about 960, plus 490 panoramas) re-sent 11:07 with
+  a patched copy of the script: as shipped it fails every still with a 500,
+  `KeyError: 'dayDate'`. Fix in `upstream/0001-upload_sync-send-dayDate-*.patch`,
+  not applied on the Pi (`git apply` it before re-sending stills) and not posted
+  upstream (draft `upstream/pr-upload-sync-daydate.md`). `report` still lists
+  one still as missing (16 Dec 07:39:48); the server has it.
 - 2026-12-17 — Why the Pi left the lounge access point: our hotspot watchdog (§6
   AllSky hotspot, "Back to the same, or a better, access point"). Script fixed
   and installed 10:40: wlan0 was back on the lounge unit in 10 s, hotspot on
