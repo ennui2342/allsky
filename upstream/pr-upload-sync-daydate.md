@@ -1,5 +1,6 @@
 <!--
-DRAFT, NOT POSTED. Upstream PR against aaronwmorris/indi-allsky main.
+POSTED 2026-12-17: https://github.com/aaronwmorris/indi-allsky/pull/3414
+(branch ennui2342:fix/upload-sync-daydate, commit cf9280a3).
 Patch: 0001-upload_sync-send-dayDate-with-SyncAPI-images.patch
 (made against main as of 2026-12-17, which still has the bug; also applies to
 the Pi's checkout, where it is NOT applied).
