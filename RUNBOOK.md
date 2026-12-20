@@ -302,7 +302,7 @@ power, camera, services, image freshness, disk, DHT, heater and reboots.
       from `upstream/` (still in git history).
 - [ ] Upgrade indi-allsky to `main` at or after `5655e4e3` (or the first
       release after `indi_v2026.12.03`), web image first, then the Pi; carry
-      only the DHT commit (§6). Then `UPLOAD_WORKERS` back to 2 (above).
+      only the DHT commit. Then `UPLOAD_WORKERS` back to 2. Plan: §10.
 - [ ] Decide on upstream follow-ups: a PR for the kernel DHT sensor (#3311,
       welcomed), and an ffmpeg timeout in `timelapse.generate()` (welcomed on
       #3340).
@@ -1462,6 +1462,116 @@ Fitting checklist:
 - [ ] The camera's USB cable is the other suspect for an outdoor unit
       (moisture/corrosion) — reseat or replace while in there.
 - [ ] Verify: `vcgencmd get_throttled` → `0x0` after a week = solved.
+
+---
+
+## 10. indi-allsky upgrade to upstream `main`  `[planned 2026-12-20]`
+
+Goal: get #3340, #3349 and #3414 (merged 2026-12-20) onto both sides, drop
+the local v4l2m2m patch, then go back to 2 upload workers. The web image and
+the Pi move to the **same upstream commit**, web first.
+
+### What changes between `56910616` and `main` (checked 2026-12-20, 456 commits)
+
+- **DB schema: none.** No `db.Column` changes in `models.py`, so no
+  migration on either side. The meteor scorer reads the DB directly and is
+  unaffected.
+- **Config level** `20260826.0` → `20260928.0`: capture logs "version does not
+  match config" until `setup.sh` is re-run. `flask.json` only loses the two
+  `*_TIMER_NAME` keys and gains `OIDC_SESSION_TIMEOUT`.
+- **Systemd:** `indi-allsky.timer` and `indiserver.timer` are gone, replaced by
+  unit dependencies; `setup.sh` removes the old timers and enables the
+  services. `indiserver.service` now reads `/etc/indi-allsky/indiserver.env`
+  (written by `setup.sh`). The note in §6 that the timer restarts capture
+  within 2 min of boot stops applying.
+- **Python packages:** big minimum bumps (numpy 2.5, OpenCV 5, astropy 8,
+  Pillow 13), but the Pi's venv already has most of them (numpy 2.5.2, OpenCV
+  5.0.0.93, astropy 8.0.1, gunicorn 26.2.0). Pillow 12.3 → 13 is the main
+  real upgrade. The Pi's meteor scorer copy runs in this venv by hand only.
+- **Worker processes start with `forkserver`** instead of `fork` (#3365).
+  Logging still goes to syslog (`--log syslog` is passed on through an env
+  var), so Loki and its alerts keep working. Watch memory: the Pi has 1.8 GB.
+- **SyncAPI hardening** (#3424): the sync user must be active, staff or admin
+  and have an API key; a **non-admin** user also needs the camera's UUID in
+  `sync_camera_uuids` (no tool sets that). Our `syncuser` was made with
+  `setadmin` (k8s RUNBOOK), so it should pass; check before the Pi upgrades.
+  The HMAC clock window is now ±1 five-minute step (was ±4): fine for
+  60 s uploads, but the Pi's clock must be right (it has the RTC + NTP).
+  Uploads must have an image or video extension (we only send jpg/mp4).
+- **Web image:** `Dockerfile.gunicorn` unchanged; `start_gunicorn.sh` only drops
+  the timer names. Our `wsgi.py` layer's three anchor names are all still
+  there.
+- **DHT patch:** `upstream/0001-Add-DHT-sensor-*.patch` applies cleanly to
+  `main` (tested with `git am -3`).
+- `setup.sh` still supports Ubuntu 24.04. New prompts: "INDI is already
+  installed, upgrade?" (answer **No**, INDI is built from source) and "update
+  the web server configuration?" (**Yes**, we haven't customised apache).
+- The web UI's "Upgrade indi-allsky" button won't work: it refuses to run off
+  `main` or with local commits. Use the steps below.
+
+### Which commit
+
+`main` took ~20 merges on 2026-12-20, including large changes (#3337
+requirements, #3365 forkserver, #3424 auth). Pin the **first release tag that
+contains `5655e4e3`** (the one after `indi_v2026.12.03`) if one appears by the
+upgrade day; otherwise a `main` commit at least 3 days old with no follow-up
+fixes to those three. Write the pinned SHA here before starting: `TBD`.
+
+### Steps
+
+1. **Web image** (repo `~/projects/indi-allsky-web`): set `UPSTREAM_REF` to the
+   pinned SHA in a PR. Its CI builds the image; after merging, `build.yml`
+   pushes `1.YYYYMMDD.RUN`. Local smoke test if wanted: `./build-local.sh &&
+   docker compose up -d`, then log in and run `expire`.
+2. **Cluster** (k8s agent, tm task, daytime): bump the image tag for the web
+   pod and the expiry CronJob, and check `usertool.py list` in the gunicorn
+   container shows `syncuser` as active + admin + API key. Then check that the Pi's
+   next uploads still land (the old Pi client works with the new server: the
+   new checks are server-side, and `media_sha256` is optional).
+3. **Pi backups** (daytime, after the dawn builds have uploaded, well before
+   sunset):
+   ```bash
+   cd ~/indi-allsky && source virtualenv/indi-allsky/bin/activate
+   D=$(date +%Y%m%d); umask 077
+   python config.py dump > ~/cfg_backup_${D}_preupgrade.json
+   pip freeze > ~/venv-freeze-$D.txt
+   deactivate
+   systemctl --user stop indi-allsky
+   sqlite3 /var/lib/indi-allsky/indi-allsky.sqlite ".backup $HOME/indi-allsky-$D.sqlite"
+   tar czf ~/indi-allsky-etc-$D.tgz -C / etc/indi-allsky -C ~ .config/systemd/user
+   ```
+4. **Pi code:** keep the old branch for rollback, and start a new one:
+   ```bash
+   git fetch origin
+   git switch -c kernel-dht-sensor-<date> <pinned SHA>
+   git cherry-pick 45ff271f          # DHT sensor; 489227cd (v4l2m2m) is upstream now
+   ```
+5. **Pi `setup.sh`:** **Mark runs this** in a plain interactive SSH shell
+   (not tmux): sudo now asks for a password. Use the env block from §3 with
+   `INDIALLSKY_INSTALL_INDI=false`. Answers: Enter / Optional modules **Yes** /
+   GPIO modules **Yes** / OIDC **No** / upgrade INDI **No** / update web
+   server config **Yes**. ~20–45 min.
+6. **Verify:**
+   - `systemctl --user list-unit-files | grep -E 'indi|gunicorn'`: services
+     enabled, the old timers gone.
+   - Capture running, no config-level notice, `tools/healthcheck.sh` OK.
+   - `TEMP_SENSOR` still reads `kernel_temp_sensor_dht`, the dew heater still
+     works, and slots 10–12 update.
+   - The scaling fields still show `1280:-2` (it's an upstream choice now).
+   - Uploads land on the cluster; the web UI's User page can save.
+   - `tools/export-config.sh`; commit any config diff.
+7. **First night:** check memory (`free -m`, RSS of the workers) and that the
+   dawn timelapse, keogram and star trail build and upload.
+8. **Then `UPLOAD_WORKERS` 1 → 2** (§ Image storage), the next day, with a
+   config backup as usual.
+9. Update this RUNBOOK: §3 commit, §6 patch notes, the old timer note, the
+   change log, and indi-allsky-web's README if anything differed.
+
+**Rollback (Pi):** `systemctl --user stop indi-allsky`, `git switch
+kernel-dht-sensor`, restore the sqlite backup and `/etc/indi-allsky`, then
+`pip install -r ~/venv-freeze-<date>.txt` if a package broke something, and
+re-enable the two timers from the tarball. The cluster rolls back by
+reverting its image tag; the schema is unchanged, so both directions work.
 
 ---
 
