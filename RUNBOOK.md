@@ -1509,6 +1509,13 @@ the Pi move to the **same upstream commit**, web first.
 - The web UI's "Upgrade indi-allsky" button won't work: it refuses to run off
   `main` or with local commits. Use the steps below.
 
+**Preflight, 2026-12-20, `main` at `9cbc74e2`** (Mac, arm64, the
+indi-allsky-web layer on top, MariaDB 11.4 compose stack): image builds and
+imports; web starts, creates and migrates a fresh DB, serves 200. SyncAPI
+image upload by an **admin** user with an API key: 200, file stored. Same by
+a staff-only user: refused, "Camera not authorized for user", as expected
+from #3424. `expire.sh` runs clean. The Pi side wasn't tested.
+
 ### Which commit
 
 `main` took ~20 merges on 2026-12-20, including large changes (#3337
