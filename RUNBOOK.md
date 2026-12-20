@@ -31,7 +31,9 @@ power, camera, services, image freshness, disk, DHT, heater and reboots.
       read-only IDP select isn't sent by `user.html`, so validation always
       fails ("Not a valid choice"), and the page has no error slot for it
       and the page skips form_global, so nothing shows. Reported upstream:
-      [#3350](https://github.com/aaronwmorris/indi-allsky/issues/3350).
+      [#3350](https://github.com/aaronwmorris/indi-allsky/issues/3350), fixed by
+      PR #3364 (2026-12-19, in release `indi_v2026.12.03`). The form works
+      once the Pi is upgraded.
 - [x] **Remove NOPASSWD sudo** (2026-11-18): `/etc/sudoers.d/90-ubuntu-nopasswd`
       removed after checking that the `ubuntu` password is known. New
       `/etc/sudoers.d/allsky-ops` allows only `tee` to
@@ -92,8 +94,9 @@ power, camera, services, image freshness, disk, DHT, heater and reboots.
         `~/cfg_backup_20261118_preworkers1.json`). With 2, uploads race
         creating new folders on the server (upstream `syncapi_views.py`
         mkdir without `exist_ok` → 500), and the lost file is never retried.
-        Upstream fix: PR [#3349](https://github.com/aaronwmorris/indi-allsky/pull/3349). Go back
-        to 2 workers only once both sides run a commit with it.
+        Upstream fix: PR [#3349](https://github.com/aaronwmorris/indi-allsky/pull/3349),
+        **merged 2026-12-20** (`5eaa4fa0`, on `main`, not in `indi_v2026.12.03`).
+        Go back to 2 workers only once both sides run a commit with it.
       - **From the garden:** Traefik drops uploads that take longer than
         60 s (k8s tm `c6a6df11`), so ~50 MB videos need ≥ ~0.85 MB/s Wi-Fi.
         Measure it on site.
@@ -194,16 +197,19 @@ power, camera, services, image freshness, disk, DHT, heater and reboots.
       save of the config page**, bringing back corrupt video. `1280:-2` only
       exists as a choice because of a local `forms.py` patch (commit `489227cd`
       on the Pi's `kernel-dht-sensor` branch, same as upstream PR
-      [#3340](https://github.com/aaronwmorris/indi-allsky/pull/3340)).
-      If that patch is lost (indi-allsky upgrade) before the PR is merged,
-      re-apply it before saving the config page. Panorama videos aren't scaled by
+      [#3340](https://github.com/aaronwmorris/indi-allsky/pull/3340), **merged
+      2026-12-20** as `5655e4e3`, on `main`, not in `indi_v2026.12.03`).
+      If the Pi is upgraded to anything older than that commit, re-apply the
+      patch before saving the config page. Panorama videos aren't scaled by
       indi-allsky, and 1470 wide happens to pass. **If the image circle or
       `FISH2PANO` scale changes, re-check the panorama width against the rule.**
       Thermal logger re-started for the first real builds.
       Upstream: a panorama libx264-fallback PR was drafted and then **dropped**
       (premise disproved by testing). Submitted instead:
       [#3340](https://github.com/aaronwmorris/indi-allsky/pull/3340): width-based
-      scaling choices + wiki warning.
+      scaling choices + wiki warning (merged 2026-12-20). The maintainer is open
+      to a follow-up PR adding a timeout to the ffmpeg call in
+      `timelapse.generate()` (not drafted yet).
       ⚠️ **Encoder hangs `[investigating 2026-11-05..06]`:** the first real day
       panorama (1470×234) hung mid-encode at 17:06 on 11-03: ffmpeg sat in
       `poll()` on `/dev/video11` forever at 0 % CPU with no error. indi-allsky
@@ -290,7 +296,16 @@ power, camera, services, image freshness, disk, DHT, heater and reboots.
 - [ ] `rm -rf ~/Projects` (1.2 GB INDI build tree) on the 29 GB card.
 - [ ] Satellite TLE downloads time out every cycle (`celestrak.org`, ~12 log
       errors/h) although `SATELLITE_TRACK` is disabled. Cosmetic.
-- [ ] Watch indi-allsky#3311, PR #3340 (ffmpeg-timeout question), PR #3349 (SyncAPI mkdir race) and #3350 (user page password save) for the maintainer's reply.
+- [x] Upstream replies: PRs #3340 (v4l2m2m scaling), #3349 (SyncAPI mkdir
+      race) and #3414 (upload_sync dayDate) merged 2026-12-20; #3350 (user page
+      save) fixed by #3364 on 2026-12-19. Their patches and drafts were removed
+      from `upstream/` (still in git history).
+- [ ] Upgrade indi-allsky to `main` at or after `5655e4e3` (or the first
+      release after `indi_v2026.12.03`), web image first, then the Pi; carry
+      only the DHT commit (§6). Then `UPLOAD_WORKERS` back to 2 (above).
+- [ ] Decide on upstream follow-ups: a PR for the kernel DHT sensor (#3311,
+      welcomed), and an ffmpeg timeout in `timelapse.generate()` (welcomed on
+      #3340).
 
 ---
 
@@ -757,14 +772,18 @@ after every change (done since 2026-12-05).
     expected, not a fault.
     - Lives on branch **`kernel-dht-sensor`** (commit **`45ff271f`**) in
       `~/indi-allsky` on the Pi, together with the v4l2m2m scaling choices
-      (`489227cd`, §9). **An indi-allsky upgrade will drop both.** After
-      upgrading: `git cherry-pick 45ff271f 489227cd` (or `git am` the patches
-      in `upstream/`), then restart capture and gunicorn. Drop each one once
-      upstream has merged an equivalent.
+      (`489227cd`, §9). **An indi-allsky upgrade will drop both.** The
+      v4l2m2m choices were merged upstream on 2026-12-20 (`5655e4e3`), so
+      after upgrading to `main` at or after that commit only the DHT sensor
+      needs carrying: `git cherry-pick 45ff271f` (or `git am` the patch in
+      `upstream/`), then restart capture and gunicorn. On an older base, also
+      cherry-pick `489227cd`. Release tag `indi_v2026.12.03` is older: it does
+      not have #3340, #3349 or #3414.
     - Upstream: posted as
       [indi-allsky#3311](https://github.com/aaronwmorris/indi-allsky/issues/3311)
-      (2026-10-25, text in `upstream/issue-kernel-dht.md`). PR only if the
-      maintainer wants it.
+      (2026-10-25, text in `upstream/issue-kernel-dht.md`). A maintainer
+      replied "could be a good addition" (2026-11-03), so a PR is welcome.
+      Not opened yet: the user decides.
   - `/boot/firmware/config.txt` (backup `config.txt.bak-20261025`):
     ```
     dtparam=spi=off             # was on - GPIO10 is SPI0 MOSI = heater pin
@@ -1707,9 +1726,10 @@ Fitting checklist:
   (in `~/indi-allsky`, virtualenv active; `report` lists what is missing).
   Stills missed on 15-17 Dec (about 960, plus 490 panoramas) re-sent 11:07 with
   a patched copy of the script: as shipped it fails every still with a 500,
-  `KeyError: 'dayDate'`. Fix in `upstream/0001-upload_sync-send-dayDate-*.patch`,
-  not applied on the Pi (`git apply` it before re-sending stills); upstream
-  [indi-allsky#3414](https://github.com/aaronwmorris/indi-allsky/pull/3414). `report` still lists
+  `KeyError: 'dayDate'`. Fixed upstream by
+  [indi-allsky#3414](https://github.com/aaronwmorris/indi-allsky/pull/3414)
+  (merged 2026-12-20); until the Pi is upgraded, apply that PR's diff before
+  re-sending stills. `report` still lists
   one still as missing (16 Dec 07:39:48); the server has it.
 - 2026-12-17 — Why the Pi left the lounge access point: our hotspot watchdog (§6
   AllSky hotspot, "Back to the same, or a better, access point"). Script fixed
@@ -1725,3 +1745,10 @@ Fitting checklist:
   nights itself, so a re-send needs no manual re-run. allsky-meteors db2ad05
   (PR 17), image 1.20261217.27. First run 12:20 re-scored 350 frames of 14-16
   Dec: no new meteors, one possible (16 Dec 06:43:18).
+- 2026-12-20 — Upstream merged PRs #3340 (v4l2m2m-safe scaling choices and
+  firmware docs), #3349 (SyncAPI mkdir race) and #3414 (upload_sync dayDate),
+  and fixed #3350 (user page save) with #3364. All are on indi-allsky `main`;
+  only #3364 is in release `indi_v2026.12.03`. Removed their patches and drafts
+  from `upstream/`; only the kernel DHT sensor (#3311) is still carried. The Pi
+  is unchanged (still `56910616` + `45ff271f` + `489227cd`, `UPLOAD_WORKERS`
+  1) until it is upgraded.
