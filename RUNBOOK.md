@@ -1181,6 +1181,28 @@ Log:
     Sunlit satellites also went warm (R/G 1.06 -> 1.12, B/G 0.94 -> 0.85).
     Recheck on raw FITS from a properly clear night before touching WBB;
     FITS are kept one day, so copy them the morning after.
+- 2026-12-22 star colour settled, white balance kept at WBR 1.15 / WBB 0.90
+  (tm b6817a05). The 12-14 B/G of ~0.63 doesn't hold up, so don't lower or
+  raise WBB because of it:
+  - A star is about one pixel wide, so in a single frame its colour depends on
+    the Bayer pixel it lands on (Algieba: R/G 0.33 in one FITS, 0.74 in the
+    next). Blind detections in a few FITS are also largely not stars: on
+    12-22 they gave B/G 0.7-0.9 where catalogue stars in the same four FITS
+    gave 1.17 +/- 0.07 (JPEGs of the same exposures: 1.10 +/- 0.08).
+  - Method now: `lens/starcolour.py`, catalogue stars only, flux summed over
+    ~100 JPEGs a night (the night processing is linear). Raw values, white
+    balance divided out:
+
+    | Night | R/G at B-V 0 / 0.3 / 0.65 / 1.0 | B/G at the same | Stars |
+    |---|---|---|---|
+    | 11-29 (before) | 0.93 / 0.98 / 1.05 / 1.12 | 1.34 / 1.26 / 1.16 / 1.07 | 31 |
+    | 12-11 | 0.88 / 0.94 / 1.02 / 1.11 | 1.32 / 1.23 / 1.12 / 1.03 | 48 |
+    | 12-22 (Moon) | 0.91 / 0.99 / 1.09 / 1.20 | 1.34 / 1.20 / 1.07 / 0.94 | 22 |
+
+  - With the white balance on, B/G is about 1.2 for white stars, 1.1 at B-V
+    0.3 and 1.0 for sun-like ones; R/G 1.0-1.05, 1.1 and 1.2. Red and blue
+    balance at B-V ~0.3, so white stars look bluish and sun-like ones warm.
+    The scorer's colour thresholds stay as they were.
 
 ### Detection mask (`DETECT_MASK`)  `[live 2026-11-22 23:03]`
 
