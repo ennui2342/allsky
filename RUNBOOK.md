@@ -1911,8 +1911,13 @@ reverting its image tag; the schema is unchanged, so both directions work.
   satellite verdicts 15 were chance matches, mostly cloud. The other published
   one, 12-19 20:46:23, was a raindrop's dark patch going away for one frame;
   new veto `own_light` in allsky-meteors PR 18. Of the frames re-scored
-  locally, none has a meteor. Nights 12-16 to 12-21 to be re-scored
-  on the cluster with the new config: tm 618404e6.
+  locally, none has a meteor. Nights 12-16 to 12-21 re-scored
+  on the cluster the same day (tm 618404e6, scorer 1.20261222.28): no meteors,
+  both false ones off the page. The five possibles aren't missed meteors by
+  eye: 12-16 17:05:04 and 12-22 07:03:38 are dashed or beaded trails, 12-17
+  05:02:48 a wisp above the trees, 12-21 03:05:43 a raindrop's rim, and 12-17
+  17:33:54 a thin even line, undecided. 12-16 01:54:41, from before the turn,
+  was scored with the lens of that time and matches no satellite, so it stays.
   Compass labels fixed too: `CARDINAL_DIRS.DIAMETER` was still the default
   3000, which drew any lens angle about 3 times too large (N 12.7 deg off the
   lens centre instead of 3.5). Now 963 (backup
