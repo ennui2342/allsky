@@ -1913,3 +1913,7 @@ reverting its image tag; the schema is unchanged, so both directions work.
   new veto `own_light` in allsky-meteors PR 18. Of the frames re-scored
   locally, none has a meteor. Nights 12-16 to 12-21 to be re-scored
   on the cluster with the new config: tm 618404e6.
+  Compass labels fixed too: `CARDINAL_DIRS.DIAMETER` was still the default
+  3000, which drew any lens angle about 3 times too large (N 12.7 deg off the
+  lens centre instead of 3.5). Now 963 (backup
+  `~/cfg_backup_20261222_prelabels.json`), so E, S and W sit on the rim.

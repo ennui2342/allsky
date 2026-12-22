@@ -62,7 +62,7 @@
         "CHAR_NORTH": "N",
         "CHAR_SOUTH": "S",
         "CHAR_WEST": "W",
-        "DIAMETER": 3000,
+        "DIAMETER": 963,
         "ENABLE": true,
         "FONT_COLOR": [
             255,
