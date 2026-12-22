@@ -1225,15 +1225,22 @@ M=~/allsky-mask; python3 ~/make-detect-mask.py $M/ref_moonlit_20261122_2301.png 
   --preview $M/detect_mask_preview.jpg
 ```
 
-Rebuild if the camera is moved or rotated, or the lens offset changes (the
-geometry constants are at the top of the script).
-2026-12-16: the camera was turned 7.25 deg, and the mask was rotated about the
-lens centre (raw (609, 556)) rather than rebuilt, keeping the old circular
-limit. The previous mask is `detect_mask_20261122.png`; a daytime frame after
-the turn is `day_20261216_0946_rotated.jpg`. Rebuild properly on the next
-moonlit overcast night (the old `ref_moonlit` frame is now 7 deg out). After the 2026-11 tree leaf
-fall the branches are bare; in summer the canopy is bigger, so expect to
-rebuild then.
+If the camera is moved or turned, fit the lens to stars on a clear night
+(`fit_lens` in `lens/starcolour.py`), then move the mask through the sky:
+
+```bash
+tools/move-detect-mask.py detect_mask_20261122.png detect_mask.png \
+  --old 5.3,965,42,69 --new 356.5,963,33,62     # azimuth, diameter, offset x, y
+```
+
+That made the live mask (`detect_mask_20261222.png`) from the 2026-11-22 one
+after the 2026-12-16 turn. Against daytime frames before and after the turn,
+the house and trees land within 3 px. Turning the mask about the lens
+centre (`detect_mask_20261216_rot.png`, live 12-16 to 12-22) left the house
+side 14-20 px out, because the turn also tilted the lens. Rebuild from new frames only if the
+surroundings change: the branches have been bare since the 2026-11 leaf fall,
+so expect to in summer. (The geometry constants at the top of
+`make-detect-mask.py` are still the 2026-08 ones.)
 
 ### Meteor scorer  `[cluster CronJob requested 2026-11-23, tm a2316080]`
 
@@ -1891,3 +1898,18 @@ reverting its image tag; the schema is unchanged, so both directions work.
   from `upstream/`; only the kernel DHT sensor (#3311) is still carried. The Pi
   is unchanged (still `56910616` + `45ff271f` + `489227cd`, `UPLOAD_WORKERS`
   1) until it is upgraded.
+- 2026-12-22 — Lens geometry solved from stars after the 12-16 turn (tm
+  2dfc11c9): LENS_AZIMUTH 358.0 -> 356.5, circle 965 -> 963, OFFSET_X 42 -> 33,
+  OFFSET_Y 69 -> 62, in VIRTUALSKY, LENS_* and `meteors-deploy/` (backup
+  `~/cfg_backup_20261222_prelens2.json`; live on the Pi 10:35). Each of the six
+  nights 12-16 to 12-21, fitted on its own, gives azimuth 356.4-356.7, diameter
+  963-965, offsets 33/61-62, rms 1.5-1.8 px. The 12-16 values, read off the
+  house and trees, had 1-8 % of catalogue stars within 3 px; these have
+  46-61 %. DETECT_MASK moved to match (see Detection mask).
+  What the wrong lens did to the scorer from 12-16: real satellites weren't
+  matched (the "meteor" of 12-22 06:28:19 is TanDEM-X, 0.26 deg), and of 18
+  satellite verdicts 15 were chance matches, mostly cloud. The other published
+  one, 12-19 20:46:23, was a raindrop's dark patch going away for one frame;
+  new veto `own_light` in allsky-meteors PR 18. Of the frames re-scored
+  locally, none has a meteor. Nights 12-16 to 12-21 to be re-scored
+  on the cluster with the new config: tm 618404e6.

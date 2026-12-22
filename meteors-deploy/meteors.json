@@ -6,10 +6,10 @@
  "IMAGE_FLIP_H": true,
  "IMAGE_FOLDER": "/var/www/html/allsky/images",
  "DETECT_MASK": "/config/detect_mask.png",
- "LENS_AZIMUTH": 358.0,
+ "LENS_AZIMUTH": 356.5,
  "VIRTUALSKY": {
-  "IMAGE_CIRCLE_DIAMETER": 965,
-  "OFFSET_X": 42,
-  "OFFSET_Y": 69
+  "IMAGE_CIRCLE_DIAMETER": 963,
+  "OFFSET_X": 33,
+  "OFFSET_Y": 62
  }
 }

@@ -32,7 +32,8 @@ allowlist deliberately.
   plus draft upstream issue/PR text (drafts are **not posted**; the user
   decides). See RUNBOOK §6 for re-applying after an upgrade.
 - `lens/`: plate-solve scripts that fitted the lens geometry from raw FITS,
-  and `starcolour.py` (star colours from a night's JPEGs, for white balance).
+  and `starcolour.py` (star colours from a night's JPEGs, for white balance;
+  its `fit_lens` refits the lens from the same JPEGs if the camera moves).
 - `meteors-deploy/`: camera config and detection mask for the meteor scorer's
   k8s ConfigMap.
 - `zephyr-site/`: the All-sky tab of zephyr.ecafe.org.
