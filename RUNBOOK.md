@@ -1494,7 +1494,7 @@ Fitting checklist:
 
 ---
 
-## 10. indi-allsky upgrade to upstream `main`  `[planned 2026-12-20]`
+## 10. indi-allsky upgrade to upstream `main`  `[in progress 2026-12-23]`
 
 Goal: get #3340, #3349 and #3414 (merged 2026-12-20) onto both sides, drop
 the local v4l2m2m patch, then go back to 2 upload workers. The web image and
@@ -1551,56 +1551,90 @@ from #3424. `expire.sh` runs clean. The Pi side wasn't tested.
 requirements, #3365 forkserver, #3424 auth). Pin the **first release tag that
 contains `5655e4e3`** (the one after `indi_v2026.12.03`) if one appears by the
 upgrade day; otherwise a `main` commit at least 3 days old with no follow-up
-fixes to those three. Write the pinned SHA here before starting: `TBD`.
+fixes to those three.
+
+**Pinned 2026-12-23: `9cbc74e209c8069650447f5d9f3aa8723632b7fe`** (`main`,
+2026-12-20 04:30 UTC), the commit the preflight ran on. There was no release
+after `indi_v2026.12.03`, and none of the 7 commits on `main` since then fixes
+those three. Three of them fix exposure and gain limits when the mode changes
+or capture restarts (#3435, #3438, #3443); that code is the same in `56910616`,
+so the pin is no worse than what runs now. They come with the next upgrade.
 
 ### Steps
+
+Filed 2026-12-23: step 1 is indi-allsky-web PR 9 (review: tm f2b968f8), step 2
+tm 4d587eaf, step 3 tm 80f242aa (Mark), steps 4 to 7 tm 8da84082 (allsky agent).
+Each waits for the one before.
 
 1. **Web image** (repo `~/projects/indi-allsky-web`): set `UPSTREAM_REF` to the
    pinned SHA in a PR. Its CI builds the image; after merging, `build.yml`
    pushes `1.YYYYMMDD.RUN`. Local smoke test if wanted: `./build-local.sh &&
    docker compose up -d`, then log in and run `expire`.
 2. **Cluster** (k8s agent, tm task, daytime): bump the image tag for the web
-   pod and the expiry CronJob, and check `usertool.py list` in the gunicorn
-   container shows `syncuser` as active + admin + API key. Then check that the Pi's
+   pod and the expiry CronJob, and check in the `user` table that `syncuser` is
+   active and admin and has an API key (`usertool.py list` doesn't show those;
+   all three were true on 2026-12-23, before the bump). Then check that the Pi's
    next uploads still land (the old Pi client works with the new server: the
    new checks are server-side, and `media_sha256` is optional).
-3. **Pi backups** (daytime, after the dawn builds have uploaded, well before
-   sunset):
+3. **Pi: backups, new code and `setup.sh`.** **Mark runs this**, because sudo
+   asks for a password. Do it in the daytime, after the dawn builds have
+   uploaded and well before sunset, in a plain interactive SSH shell (not
+   tmux), one numbered block at a time; stop if a block fails. The old branch
+   stays for rollback. `489227cd` (v4l2m2m) is upstream now, so only the DHT
+   commit is carried. Answers: Welcome Enter / Optional modules **Yes** / GPIO
+   modules **Yes** / OIDC **No** / update web server config **Yes** / upgrade
+   INDI, if asked, **No**. ~20–45 min. AllskyNoFrames may fire while capture is
+   stopped.
    ```bash
-   cd ~/indi-allsky && source virtualenv/indi-allsky/bin/activate
-   D=$(date +%Y%m%d); umask 077
-   python config.py dump > ~/cfg_backup_${D}_preupgrade.json
-   pip freeze > ~/venv-freeze-$D.txt
-   deactivate
-   systemctl --user stop indi-allsky
-   sqlite3 /var/lib/indi-allsky/indi-allsky.sqlite ".backup $HOME/indi-allsky-$D.sqlite"
-   tar czf ~/indi-allsky-etc-$D.tgz -C / etc/indi-allsky -C ~ .config/systemd/user
+   # 1. Backups, then stop capture (in a subshell, so umask 077 doesn't leak into setup.sh)
+   D=$(date +%Y%m%d)
+   ( umask 077; cd ~/indi-allsky && source virtualenv/indi-allsky/bin/activate &&
+     python config.py dump > ~/cfg_backup_${D}_preupgrade.json &&
+     pip freeze > ~/venv-freeze-$D.txt &&
+     systemctl --user stop indi-allsky &&
+     sqlite3 /var/lib/indi-allsky/indi-allsky.sqlite ".backup $HOME/indi-allsky-$D.sqlite" &&
+     tar czf ~/indi-allsky-etc-$D.tgz -C / etc/indi-allsky -C ~ .config/systemd/user
+   ) && echo BACKUPS OK
+
+   # 2. New code: the pinned commit plus our DHT sensor commit
+   cd ~/indi-allsky && git fetch origin &&
+   git switch -c kernel-dht-sensor-$D 9cbc74e209c8069650447f5d9f3aa8723632b7fe &&
+   git -c user.name=allsky -c user.email=allsky@localhost cherry-pick 45ff271f && git log --oneline -2
+
+   # 3. Settings, then setup.sh (it asks for the sudo password, maybe more than once)
+   export INDI_ALLSKY_OS_PACKAGE_UPGRADE=false
+   export INDIALLSKY_CAMERA_INTERFACE=indi INDIALLSKY_INSTALL_INDI=false
+   export INDIALLSKY_INSTALL_INDISERVER=true RESTART_INDISERVER=true
+   export INDIALLSKY_CCD_DRIVER=indi_asi_ccd INDIALLSKY_GPS_DRIVER=None
+   export INDIALLSKY_WEBSERVER=apache INDIALLSKY_HTTP_PORT=80 INDIALLSKY_HTTPS_PORT=443
+   export INDIALLSKY_INDI_PORT=7624 INDIALLSKY_TIMEZONE=Europe/London
+   export INDIALLSKY_FLASK_AUTH_ALL_VIEWS=false INDIALLSKY_INSTALL_MOSQUITTO=false
+   export LOCATION_LATITUDE_INPUT=52.2 LOCATION_LONGITUDE_INPUT=0.11
+   export INDIALLSKY_AUTOSTART=true INDIALLSKY_START=true
+   # already set up by the first install, so leave them alone
+   export INDIALLSKY_DISABLE_LEDS=false
+   export INDIALLSKY_ENABLE_WATCHDOG=false INDIALLSKY_SYSTEM_OPTIMIZE=false
+   export INDIALLSKY_MULTIUSER_RUNLEVEL=false
+   ./setup.sh
+
+   # 4. Quick check: "active" twice, then image lines
+   systemctl --user is-active indiserver indi-allsky; tail -n 20 /var/log/indi-allsky/indi-allsky.log
    ```
-4. **Pi code:** keep the old branch for rollback, and start a new one:
-   ```bash
-   git fetch origin
-   git switch -c kernel-dht-sensor-<date> <pinned SHA>
-   git cherry-pick 45ff271f          # DHT sensor; 489227cd (v4l2m2m) is upstream now
-   ```
-5. **Pi `setup.sh`:** **Mark runs this** in a plain interactive SSH shell
-   (not tmux): sudo now asks for a password. Use the env block from §3 with
-   `INDIALLSKY_INSTALL_INDI=false`. Answers: Enter / Optional modules **Yes** /
-   GPIO modules **Yes** / OIDC **No** / upgrade INDI **No** / update web
-   server config **Yes**. ~20–45 min.
-6. **Verify:**
+4. **Verify:**
    - `systemctl --user list-unit-files | grep -E 'indi|gunicorn'`: services
      enabled, the old timers gone.
    - Capture running, no config-level notice, `tools/healthcheck.sh` OK.
-   - `TEMP_SENSOR` still reads `kernel_temp_sensor_dht`, the dew heater still
-     works, and slots 10–12 update.
+   - `~/sensor-source.sh status`: source is the weather station with fresh
+     readings, and the dew heater still works. (The DHT isn't fitted in the
+     garden; `kernel_temp_sensor_dht` only has to be offered in the config.)
    - The scaling fields still show `1280:-2` (it's an upstream choice now).
    - Uploads land on the cluster; the web UI's User page can save.
    - `tools/export-config.sh`; commit any config diff.
-7. **First night:** check memory (`free -m`, RSS of the workers) and that the
+5. **First night:** check memory (`free -m`, RSS of the workers) and that the
    dawn timelapse, keogram and star trail build and upload.
-8. **Then `UPLOAD_WORKERS` 1 → 2** (§ Image storage), the next day, with a
+6. **Then `UPLOAD_WORKERS` 1 → 2** (§ Image storage), the next day, with a
    config backup as usual.
-9. Update this RUNBOOK: §3 commit, §6 patch notes, the old timer note, the
+7. Update this RUNBOOK: §3 commit, §6 patch notes, the old timer note, the
    change log, and indi-allsky-web's README if anything differed.
 
 **Rollback (Pi):** `systemctl --user stop indi-allsky`, `git switch
@@ -1922,3 +1956,9 @@ reverting its image tag; the schema is unchanged, so both directions work.
   3000, which drew any lens angle about 3 times too large (N 12.7 deg off the
   lens centre instead of 3.5). Now 963 (backup
   `~/cfg_backup_20261222_prelabels.json`), so E, S and W sit on the rim.
+- 2026-12-23 — indi-allsky upgrade pinned to upstream `main` `9cbc74e2` (§10; no
+  release has our fixes yet). indi-allsky-web PR 9 and the tasks for the
+  cluster, the Pi and the follow-up are filed. The Pi's steps are now one set
+  of commands to paste, corrected against `setup.sh` at the pin: the variable
+  that skips the OS upgrade prompt is `INDI_ALLSKY_OS_PACKAGE_UPGRADE`, and the
+  Pi has no git identity, so the cherry-pick sets one. Nothing deployed yet.
