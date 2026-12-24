@@ -306,6 +306,9 @@ power, camera, services, image freshness, disk, DHT, heater and reboots.
 - [ ] Decide on upstream follow-ups: a PR for the kernel DHT sensor (#3311,
       welcomed), and an ffmpeg timeout in `timelapse.generate()` (welcomed on
       #3340).
+- [ ] Post the `/latestthumbnail` fix upstream, or drop it (Mark, tm d6965140):
+      the redirect always returns 500. Tested patch and PR text are in
+      `upstream/`; nothing of ours uses the route, so we don't carry the patch.
 
 ---
 
@@ -1962,3 +1965,7 @@ reverting its image tag; the schema is unchanged, so both directions work.
   of commands to paste, corrected against `setup.sh` at the pin: the variable
   that skips the OS upgrade prompt is `INDI_ALLSKY_OS_PACKAGE_UPGRADE`, and the
   Pi has no git identity, so the cherry-pick sets one. Nothing deployed yet.
+- 2026-12-24 — Upstream bug found during the cluster rollout: `/latestthumbnail`
+  always returns 500, because `LatestThumbnailRedirect.getLatestImage()` doesn't
+  take the `night` argument it is passed. Still there on `main` `21c1ff1d`. Fix,
+  test and PR text in `upstream/`, not posted and not deployed (tm d6965140).

@@ -30,7 +30,8 @@ allowlist deliberately.
 - `upstream/`: local changes to indi-allsky, kept on a branch in the Pi's
   `~/indi-allsky` checkout and lost on upgrade. Each has a `git am`-able patch
   plus draft upstream issue/PR text (drafts are **not posted**; the user
-  decides). See RUNBOOK §6 for re-applying after an upgrade.
+  decides). See RUNBOOK §6 for re-applying after an upgrade. The
+  `/latestthumbnail` fix is there only as a patch to post, not on the Pi.
 - `lens/`: plate-solve scripts that fitted the lens geometry from raw FITS,
   and `starcolour.py` (star colours from a night's JPEGs, for white balance;
   its `fit_lens` refits the lens from the same JPEGs if the camera moves).
