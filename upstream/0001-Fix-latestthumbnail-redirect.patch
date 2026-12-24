@@ -1,0 +1,181 @@
+From 547850130452827e0a4855809a0498063e08eec0 Mon Sep 17 00:00:00 2001
+From: Mark Cheverton <mark.cheverton@ecafe.org>
+Date: Thu, 24 Dec 2026 06:02:30 +0000
+Subject: [PATCH] Fix /latestthumbnail redirect always failing with a 500
+
+LatestImageRedirect.dispatch_request() passes night= to getLatestImage(),
+but the LatestThumbnailRedirect override doesn't accept it, so every
+request raises a TypeError. Accept it, and filter on it like the other
+redirects do.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ indi_allsky/flask/views.py                    |  16 ++-
+ tests/flask/test_latest_thumbnail_redirect.py | 123 ++++++++++++++++++
+ 2 files changed, 136 insertions(+), 3 deletions(-)
+ create mode 100644 tests/flask/test_latest_thumbnail_redirect.py
+
+diff --git a/indi_allsky/flask/views.py b/indi_allsky/flask/views.py
+index 5f17169..3d6222f 100644
+--- a/indi_allsky/flask/views.py
++++ b/indi_allsky/flask/views.py
+@@ -660,14 +660,24 @@ class LatestRawImageRedirect(LatestImageRedirect):
+ 
+ class LatestThumbnailRedirect(LatestImageRedirect):
+ 
+-    def getLatestImage(self, camera_id):
+-        latest_image_thumbnail_entry = db.session.query(
++    def getLatestImage(self, camera_id, night=None):
++        latest_image_thumbnail_query = db.session.query(
+             IndiAllSkyDbImageTable,
+             IndiAllSkyDbThumbnailTable,
+         )\
+             .join(IndiAllSkyDbImageTable.camera)\
+             .join(IndiAllSkyDbThumbnailTable, IndiAllSkyDbImageTable.thumbnail_uuid == IndiAllSkyDbThumbnailTable.uuid)\
+-            .filter(IndiAllSkyDbCameraTable.id == camera_id)\
++            .filter(IndiAllSkyDbCameraTable.id == camera_id)
++
++        if not isinstance(night, type(None)):
++            # filter based on night
++            night_bool = bool(int(night))
++
++            latest_image_thumbnail_query = latest_image_thumbnail_query\
++                .filter(IndiAllSkyDbImageTable.night == night_bool)
++
++
++        latest_image_thumbnail_entry = latest_image_thumbnail_query\
+             .order_by(IndiAllSkyDbImageTable.createDate.desc())\
+             .first()
+ 
+diff --git a/tests/flask/test_latest_thumbnail_redirect.py b/tests/flask/test_latest_thumbnail_redirect.py
+new file mode 100644
+index 0000000..c0454f8
+--- /dev/null
++++ b/tests/flask/test_latest_thumbnail_redirect.py
+@@ -0,0 +1,123 @@
++import json
++import os
++import tempfile
++from datetime import date, datetime
++from pathlib import Path
++
++import pytest
++from cryptography.fernet import Fernet
++
++if 'INDI_ALLSKY_FLASK_CONFIG' not in os.environ:
++    _boot_dir = Path(tempfile.mkdtemp(prefix='indi_allsky_thumbnail_test_'))
++    _boot_cfg = {
++        'SQLALCHEMY_DATABASE_URI': f'sqlite:///{_boot_dir / "boot.sqlite"}',
++        'SQLALCHEMY_TRACK_MODIFICATIONS': False,
++        'MIGRATION_FOLDER': str(_boot_dir / 'migrations'),
++        'SECRET_KEY': 'boot-secret',
++        'PASSWORD_KEY': Fernet.generate_key().decode(),
++        'INDI_ALLSKY_DOCROOT': str(_boot_dir / 'html'),
++        'INDI_ALLSKY_IMAGE_FOLDER': str(_boot_dir / 'images'),
++        'LOGIN_DISABLED': False,
++        'INDI_ALLSKY_AUTH_ALL_VIEWS': False,
++        'INDI_ALLSKY_AUTH_MEDIA_VIEWS': False,
++    }
++    _boot_json = _boot_dir / 'flask.json'
++    _boot_json.write_text(json.dumps(_boot_cfg), encoding='utf-8')
++    os.environ['INDI_ALLSKY_FLASK_CONFIG'] = str(_boot_json)
++
++from indi_allsky.config import IndiAllSkyConfigBase  # noqa: E402
++from indi_allsky.flask import create_app, db  # noqa: E402
++from indi_allsky.flask.models import (  # noqa: E402
++    IndiAllSkyDbCameraTable,
++    IndiAllSkyDbConfigTable,
++    IndiAllSkyDbImageTable,
++    IndiAllSkyDbThumbnailTable,
++)
++
++
++@pytest.fixture
++def client(tmp_path, monkeypatch):
++    image_dir = tmp_path / 'html' / 'images'
++    image_dir.mkdir(parents=True)
++
++    flask_cfg = {
++        'SQLALCHEMY_DATABASE_URI': f'sqlite:///{tmp_path / "thumbnail.sqlite"}',
++        'SQLALCHEMY_TRACK_MODIFICATIONS': False,
++        'MIGRATION_FOLDER': str(tmp_path / 'migrations'),
++        'SECRET_KEY': 'flask-session-secret',
++        'PASSWORD_KEY': Fernet.generate_key().decode(),
++        'INDI_ALLSKY_DOCROOT': str(tmp_path / 'html'),
++        'INDI_ALLSKY_IMAGE_FOLDER': str(image_dir),
++        'INDI_ALLSKY_AUTH_ALL_VIEWS': False,
++        'INDI_ALLSKY_AUTH_MEDIA_VIEWS': False,
++        'LOGIN_DISABLED': False,
++        'ADMIN_NETWORKS': ['127.0.0.1/32'],
++    }
++    cfg_path = tmp_path / 'flask.json'
++    cfg_path.write_text(json.dumps(flask_cfg), encoding='utf-8')
++    monkeypatch.setenv('INDI_ALLSKY_FLASK_CONFIG', str(cfg_path))
++
++    app = create_app()
++    app.config['TESTING'] = True
++
++    with app.app_context():
++        db.create_all()
++
++        config = json.loads(json.dumps(IndiAllSkyConfigBase._base_config))
++        config['IMAGE_FOLDER'] = str(image_dir)
++        db.session.add(IndiAllSkyDbConfigTable(
++            data=config,
++            level='1',
++            note='test',
++            encrypted=False,
++        ))
++
++        camera = IndiAllSkyDbCameraTable(
++            name='test',
++            uuid='camera',
++            latitude=-34.9,
++            longitude=138.6,
++            elevation=50,
++            nightSunAlt=-6.0,
++        )
++        db.session.add(camera)
++        db.session.flush()
++
++        # the newest image is a daytime one
++        for name, hour, night in (('night_old', 1, True), ('night', 2, True), ('day', 12, False)):
++            db.session.add(IndiAllSkyDbThumbnailTable(
++                uuid=name,
++                filename=str(image_dir / f'thumb_{name}.jpg'),
++                camera_id=camera.id,
++            ))
++            db.session.add(IndiAllSkyDbImageTable(
++                filename=str(image_dir / f'{name}.jpg'),
++                thumbnail_uuid=name,
++                createDate=datetime(2026, 1, 2, hour),
++                dayDate=date(2026, 1, 2),
++                exposure=1.0,
++                gain=1.0,
++                adu=1.0,
++                night=night,
++                camera_id=camera.id,
++            ))
++
++        db.session.commit()
++
++        yield app.test_client()
++
++        db.session.remove()
++        db.drop_all()
++
++
++@pytest.mark.parametrize('query, thumbnail', [
++    ('', 'thumb_day.jpg'),
++    ('?camera_id=1', 'thumb_day.jpg'),
++    ('?night=1', 'thumb_night.jpg'),
++    ('?night=0', 'thumb_day.jpg'),
++])
++def test_latest_thumbnail_redirect(client, query, thumbnail):
++    response = client.get(f'/indi-allsky/latestthumbnail{query}')
++
++    assert response.status_code == 302
++    assert response.headers['Location'].endswith(f'/{thumbnail}')
+-- 
+2.53.0
+
